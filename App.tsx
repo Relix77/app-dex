@@ -34,6 +34,10 @@ export default function App() {
   const [loadingDesc, setLoadingDesc] = useState(false);
   const [modalImage, setModalImage] = useState<string | null>(null);
   const [modalStats, setModalStats] = useState<{ name: string; value: number }[]>([]);
+  const [modalTypes, setModalTypes] = useState<string[]>([]);
+  const [modalHeight, setModalHeight] = useState<number | null>(null);
+  const [modalWeight, setModalWeight] = useState<number | null>(null);
+  const [modalAbilities, setModalAbilities] = useState<string[]>([]);
 
   useEffect(() => {
     async function fetchPokemons() {
@@ -61,38 +65,55 @@ export default function App() {
     async function loadDescription() {
       if (!selected) return;
       setLoadingDesc(true);
+      setModalTypes([]);
+      setModalHeight(null);
+      setModalWeight(null);
+      setModalAbilities([]);
       try {
         const res = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${selected}`);
         const data = await res.json();
         const entries = data.flavor_text_entries || [];
         const ptEntry = entries.find((e: any) => e.language?.name === 'pt-BR') || entries.find((e: any) => e.language?.name === 'pt');
+        let description = '';
         if (ptEntry) {
-          const text = ptEntry.flavor_text.replace(/\n|\f/g, ' ');
-          if (mounted) setModalDesc(text);
+          description = ptEntry.flavor_text.replace(/\n|\f/g, ' ');
         } else {
           const enEntry = entries.find((e: any) => e.language?.name === 'en') || entries[0];
-          const baseText = enEntry ? enEntry.flavor_text.replace(/\n|\f/g, ' ') : 'Descrição não disponível.';
-            // Try to translate to Portuguese via public Google Translate endpoint as a fallback
-            try {
-              const tRes = await fetch(
-                `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt&dt=t&q=${encodeURIComponent(baseText)}`
-              );
-              const tdata = await tRes.json();
-              const translated = (tdata && tdata[0]) ? tdata[0].map((p: any) => p[0]).join('') : baseText;
-              if (mounted) setModalDesc(translated || baseText);
-            } catch (err) {
-              if (mounted) setModalDesc(baseText);
-            }
-        }
-          // Also fetch stats for the modal (hp, attack...)
+          description = enEntry ? enEntry.flavor_text.replace(/\n|\f/g, ' ') : 'Descrição não disponível.';
           try {
-            const pRes = await fetch(`https://pokeapi.co/api/v2/pokemon/${selected}`);
-            const pData = await pRes.json();
-            const stats = (pData.stats || []).map((s: any) => ({ name: s.stat.name, value: s.base_stat }));
-            if (mounted) setModalStats(stats);
-          } catch (err) {
-            if (mounted) setModalStats([]);
+            const tRes = await fetch(
+              `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt&dt=t&q=${encodeURIComponent(description)}`
+            );
+            const tdata = await tRes.json();
+            const translated = (tdata && tdata[0]) ? tdata[0].map((p: any) => p[0]).join('') : description;
+            description = translated || description;
+          } catch {}
+        }
+        if (mounted) setModalDesc(description);
+        try {
+          const pRes = await fetch(`https://pokeapi.co/api/v2/pokemon/${selected}`);
+          const pData = await pRes.json();
+          const stats = (pData.stats || []).map((s: any) => ({ name: s.stat.name, value: s.base_stat }));
+          const types = (pData.types || []).map((t: any) => t.type.name);
+          const abilities = (pData.abilities || []).map((a: any) =>
+            capitalize((a.ability.name || '').replace(/-/g, ' '))
+          );
+          if (mounted) {
+            setModalStats(stats);
+            setModalTypes(types);
+            setModalHeight(pData.height);
+            setModalWeight(pData.weight);
+            setModalAbilities(abilities);
           }
+        } catch (err) {
+          if (mounted) {
+            setModalStats([]);
+            setModalTypes([]);
+            setModalHeight(null);
+            setModalWeight(null);
+            setModalAbilities([]);
+          }
+        }
       } catch (e) {
         if (mounted) setModalDesc('Descrição não disponível.');
       } finally {
@@ -106,7 +127,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar style="auto" />
+      <StatusBar style="light" />
 
       <View style={styles.header}>
         <Text style={styles.title}>Pokédex</Text>
@@ -117,7 +138,7 @@ export default function App() {
         value={query}
         onChangeText={setQuery}
         style={styles.search}
-        placeholderTextColor="#7f1d1d"
+        placeholderTextColor="#B0B0B0"
         autoCapitalize="none"
         clearButtonMode="while-editing"
       />
@@ -125,7 +146,7 @@ export default function App() {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.name}
-        numColumns={3}
+        numColumns={2}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => (
           <PokemonCard
@@ -145,7 +166,11 @@ export default function App() {
           <View style={styles.modalContent}>
             <View style={styles.modalImageContainer}>
               {modalImage ? (
-                <Image source={{ uri: modalImage }} style={styles.modalImage} />
+                <Image
+                  source={{ uri: modalImage }}
+                  style={styles.modalImage}
+                  accessibilityLabel={`Imagem do Pokémon ${selected ? capitalize(selected) : 'selecionado'}`}
+                />
               ) : (
                 <View style={[styles.modalImage, { backgroundColor: '#eee' }]} />
               )}
@@ -154,33 +179,57 @@ export default function App() {
             <Image
               source={{ uri: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png' }}
               style={styles.modalPokeball}
+              accessibilityLabel="Ícone da Pokébola"
             />
 
             <View style={styles.modalTextContainer}>
               <Text style={styles.modalTitle}>{selected ? capitalize(selected) : ''}</Text>
+              <View style={styles.modalTagRow}>
+                {modalTypes.map((t) => (
+                  <View key={t} style={[styles.typeBadge, { backgroundColor: typeColor(t), marginBottom: 4 }]}> 
+                    <Text style={styles.typeText}>{typeIcon(t)} {shortLabel(t)}</Text>
+                  </View>
+                ))}
+              </View>
 
-                {loadingDesc ? (
-                  <ActivityIndicator size="large" color="#c62828" />
-                ) : (
-                  <ScrollView>
+              {loadingDesc ? (
+                <ActivityIndicator size="large" color="#fff" />
+              ) : (
+                <ScrollView>
+                  <View style={styles.modalInfoGrid}>
+                    <View style={styles.modalInfoCard}>
+                      <Text style={styles.infoLabel}>Altura</Text>
+                      <Text style={styles.infoValue}>{modalHeight !== null ? `${(modalHeight / 10).toFixed(1)} m` : '—'}</Text>
+                    </View>
+                    <View style={styles.modalInfoCard}>
+                      <Text style={styles.infoLabel}>Peso</Text>
+                      <Text style={styles.infoValue}>{modalWeight !== null ? `${(modalWeight / 10).toFixed(1)} kg` : '—'}</Text>
+                    </View>
+                  </View>
+                  <View style={styles.modalInfoBox}>
+                    <Text style={styles.infoLabel}>Habilidades</Text>
+                    <Text style={styles.infoValue}>{modalAbilities.length > 0 ? modalAbilities.join(', ') : 'Não disponível'}</Text>
+                  </View>
+                  <View style={styles.modalSection}>
+                    <Text style={styles.sectionTitle}>Descrição</Text>
                     <Text style={styles.modalDesc}>{modalDesc || 'Descrição não disponível.'}</Text>
-
-                    {modalStats && modalStats.length > 0 && (
-                      <View style={{ marginTop: 12 }}>
-                        <Text style={{ fontWeight: '700', color: '#444', marginBottom: 6 }}>Stats</Text>
-                        {modalStats.map((s) => (
-                          <View key={s.name} style={styles.statRow}>
-                            <Text style={styles.statName}>{statLabel(s.name)}</Text>
-                            <View style={styles.statBarBackground}>
-                              <View style={[styles.statBarFill, { width: `${Math.min(100, (s.value / 255) * 100)}%` }]} />
-                            </View>
-                            <Text style={styles.statValue}>{s.value}</Text>
+                  </View>
+                  {modalStats && modalStats.length > 0 && (
+                    <View style={{ marginTop: 14 }}>
+                      <Text style={styles.sectionTitle}>Status</Text>
+                      {modalStats.map((s) => (
+                        <View key={s.name} style={styles.statRow}>
+                          <Text style={styles.statName}>{statLabel(s.name)}</Text>
+                          <View style={styles.statBarBackground}>
+                            <View style={[styles.statBarFill, { width: `${Math.min(100, (s.value / 255) * 100)}%` }]} />
                           </View>
-                        ))}
-                      </View>
-                    )}
-                  </ScrollView>
-                )}
+                          <Text style={styles.statValue}>{s.value}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </ScrollView>
+              )}
 
               <Pressable
                 onPress={() => {
@@ -264,7 +313,11 @@ function PokemonCard({ name, image, onPress }: Pokemon & { onPress: () => void }
 
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.85}>
-      <Image source={{ uri: image }} style={styles.image} />
+      <Image
+        source={{ uri: image }}
+        style={styles.image}
+        accessibilityLabel={`Sprite do Pokémon ${capitalize(name)}`}
+      />
       <Text style={styles.name}>{capitalize(name)}</Text>
 
       <View style={styles.typeRow}>
@@ -281,58 +334,67 @@ function PokemonCard({ name, image, onPress }: Pokemon & { onPress: () => void }
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff9c4' },
+  container: { flex: 1, backgroundColor: '#090909' },
   header: {
-    backgroundColor: '#c62828',
+    backgroundColor: '#111111',
     paddingVertical: 14,
     alignItems: 'center',
     marginBottom: 8,
     shadowColor: '#000',
-    shadowOpacity: 0.12,
-    elevation: 4,
+    shadowOpacity: 0.3,
+    elevation: 5,
   },
-  title: { fontSize: 26, fontWeight: '700', color: '#fff' },
+  title: { fontSize: 26, fontWeight: '700', color: '#F5F5F5' },
   search: {
     marginHorizontal: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#fff5f5',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#1E1E1E',
     borderWidth: 1,
-    borderColor: '#ef9a9a',
+    borderColor: '#333',
     marginBottom: 8,
+    color: '#EEE',
   },
   list: { paddingHorizontal: 8, paddingBottom: 32 },
   card: {
     flex: 1,
-    backgroundColor: '#fffaf0',
+    backgroundColor: '#121212',
     margin: 8,
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 16,
+    padding: 14,
     alignItems: 'center',
     shadowColor: '#000',
-    shadowOpacity: 0.06,
-    elevation: 2,
+    shadowOpacity: 0.18,
+    elevation: 3,
   },
   image: { width: 96, height: 96 },
-  name: { marginTop: 8, fontWeight: '700', color: '#8b0000' },
-  desc: { marginTop: 6, color: '#5d4037', fontSize: 12, textAlign: 'center' },
-  empty: { textAlign: 'center', marginTop: 24, color: '#666' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
-  modalContent: { width: '88%', maxWidth: 720, backgroundColor: '#fff', borderRadius: 12, padding: 12, flexDirection: 'row', alignItems: 'flex-start' },
+  name: { marginTop: 8, fontWeight: '700', color: '#F2F2F2' },
+  desc: { marginTop: 6, color: '#BBBBBB', fontSize: 12, textAlign: 'center' },
+  empty: { textAlign: 'center', marginTop: 24, color: '#CCCCCC' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', alignItems: 'center' },
+  modalContent: { width: '90%', maxWidth: 720, backgroundColor: '#161616', borderRadius: 18, padding: 14, flexDirection: 'row', alignItems: 'flex-start' },
   modalImageContainer: { width: 140, height: 140, alignItems: 'center', justifyContent: 'center' },
-  modalImage: { width: 130, height: 130, borderRadius: 10, resizeMode: 'contain' },
+  modalImage: { width: 130, height: 130, borderRadius: 16, resizeMode: 'contain' },
   modalTextContainer: { flex: 1, paddingLeft: 12 },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#c62828', marginBottom: 6 },
-  modalDesc: { color: '#333', fontSize: 14, lineHeight: 20 },
-  modalClose: { marginTop: 12, backgroundColor: '#c62828', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, alignSelf: 'flex-start' },
-  modalCloseText: { color: '#fff', fontWeight: '700' },
-  modalPokeball: { position: 'absolute', top: 8, right: 8, width: 36, height: 36, opacity: 0.9 },
+  modalTitle: { fontSize: 20, fontWeight: '800', color: '#FFFFFF', marginBottom: 8 },
+  modalTagRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 },
+  modalInfoGrid: { flexDirection: 'row', justifyContent: 'space-between' },
+  modalInfoCard: { flex: 1, backgroundColor: '#1E1E1E', borderRadius: 12, padding: 10, marginBottom: 10 },
+  modalInfoBox: { backgroundColor: '#1E1E1E', borderRadius: 12, padding: 12, marginBottom: 10 },
+  infoLabel: { color: '#A3A3A3', fontSize: 12, marginBottom: 4, fontWeight: '700' },
+  infoValue: { color: '#F5F5F5', fontSize: 14, lineHeight: 20 },
+  modalSection: { marginBottom: 10 },
+  sectionTitle: { color: '#F5F5F5', fontSize: 14, fontWeight: '800', marginBottom: 6 },
+  modalDesc: { color: '#DCDCDC', fontSize: 14, lineHeight: 20 },
+  modalClose: { marginTop: 10, backgroundColor: '#F5F5F5', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, alignSelf: 'flex-start' },
+  modalCloseText: { color: '#111', fontWeight: '700' },
+  modalPokeball: { position: 'absolute', top: 8, right: 8, width: 36, height: 36, opacity: 0.85 },
   statRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  statName: { width: 80, color: '#444' },
-  statBarBackground: { flex: 1, height: 10, backgroundColor: '#eee', borderRadius: 6, marginHorizontal: 8 },
-  statBarFill: { height: 10, backgroundColor: '#c62828', borderRadius: 6 },
-  statValue: { width: 36, textAlign: 'right', color: '#333' },
+  statName: { width: 80, color: '#E0E0E0' },
+  statBarBackground: { flex: 1, height: 10, backgroundColor: '#2A2A2A', borderRadius: 6, marginHorizontal: 8 },
+  statBarFill: { height: 10, backgroundColor: '#E0E0E0', borderRadius: 6 },
+  statValue: { width: 36, textAlign: 'right', color: '#F5F5F5' },
   typeBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, marginRight: 6 },
   typeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   typeRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 6, justifyContent: 'center' },
